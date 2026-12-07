@@ -10,4 +10,6 @@ public interface UserService {
     User updateUser(User user);
 
     User getUserById(Long userId);
+
+    void deleteUserById(Long userId);
 }

@@ -2,6 +2,8 @@ package ru.practicum.shareit.item;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import ru.practicum.shareit.exception.ItemAccessDeniedException;
+import ru.practicum.shareit.exception.ItemNotFoundException;
 import ru.practicum.shareit.item.model.Item;
 import ru.practicum.shareit.user.UserService;
 
@@ -37,7 +39,7 @@ public class ItemServiceImpl implements ItemService {
         if (items.containsKey(itemId)) {
             return items.get(itemId);
         } else {
-            throw new IllegalArgumentException("Вещь не найдена");
+            throw new ItemNotFoundException("Вещь с id " + itemId + " не найдена");
         }
     }
 
@@ -66,7 +68,7 @@ public class ItemServiceImpl implements ItemService {
     public Item updateItem(Item item, Long userId) {
         Item oldItem = getItemById(item.getId());
         if (!oldItem.getUser().getId().equals(userId)) {
-            throw new IllegalArgumentException("Пользователь не является владельцем вещи");
+            throw new ItemAccessDeniedException("Пользователь не является владельцем вещи");
         }
         if (item.getName() != null) {
             oldItem.setName(item.getName());
