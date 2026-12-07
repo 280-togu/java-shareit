@@ -61,7 +61,7 @@ public class UserServiceImpl implements UserService {
         if (users.containsKey(userId)) {
             users.remove(userId);
         } else {
-            throw new IllegalArgumentException("Пользователь с id " + userId + " не найден");
+            throw new UserNotFoundException("Пользователь с id " + userId + " не найден");
         }
     }
 }
