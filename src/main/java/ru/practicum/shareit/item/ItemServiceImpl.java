@@ -7,16 +7,13 @@ import ru.practicum.shareit.exception.ItemNotFoundException;
 import ru.practicum.shareit.item.model.Item;
 import ru.practicum.shareit.user.UserService;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
 public class ItemServiceImpl implements ItemService {
     private final UserService userService;
-    private final Map<Long, Item> items = new HashMap<>();
-    private Long nextId = 1L;
+    private final ItemRepository itemRepository;
 
     @Override
     public Item createItem(Item item, Long userId) {
@@ -29,27 +26,19 @@ public class ItemServiceImpl implements ItemService {
         if (item.getAvailable() == null) {
             throw new IllegalArgumentException("Статус доступности вещи не может быть пустым");
         }
-        item.setId(nextId++);
         item.setUser(userService.getUserById(userId));
-        items.put(item.getId(), item);
-        return item;
+        return itemRepository.save(item);
     }
 
     @Override
     public Item getItemById(Long itemId) {
-        if (items.containsKey(itemId)) {
-            return items.get(itemId);
-        } else {
-            throw new ItemNotFoundException("Вещь с id " + itemId + " не найдена");
-        }
+        return itemRepository.findById(itemId).orElseThrow(() -> new ItemNotFoundException("Вещь с id " + itemId + " не найдена"));
     }
 
     @Override
     public List<Item> getItems(Long userId) {
         userService.getUserById(userId);
-        return items.values().stream()
-                .filter(item -> item.getUser().getId().equals(userId))
-                .toList();
+        return itemRepository.findByUserId(userId);
     }
 
     @Override
@@ -58,11 +47,7 @@ public class ItemServiceImpl implements ItemService {
             return List.of();
         }
         String searchText = text.trim().toLowerCase();
-        return items.values().stream()
-                .filter(item -> item.getAvailable() != null && item.getAvailable()
-                        && (item.getName().toLowerCase().contains(searchText)
-                        || item.getDescription().toLowerCase().contains(searchText)))
-                .toList();
+        return itemRepository.findAll().stream().filter(item -> item.getAvailable() && (item.getName().toLowerCase().contains(searchText) || item.getDescription().toLowerCase().contains(searchText))).toList();
     }
 
     @Override
@@ -80,6 +65,6 @@ public class ItemServiceImpl implements ItemService {
         if (item.getAvailable() != null) {
             oldItem.setAvailable(item.getAvailable());
         }
-        return oldItem;
+        return itemRepository.save(oldItem);
     }
 }
