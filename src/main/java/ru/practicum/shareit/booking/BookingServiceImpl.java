@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import ru.practicum.shareit.booking.dto.NewBookingDto;
 import ru.practicum.shareit.exception.BookingNotFoundException;
+import ru.practicum.shareit.exception.BookingValidationException;
 import ru.practicum.shareit.exception.ItemAccessDeniedException;
 import ru.practicum.shareit.item.ItemService;
 import ru.practicum.shareit.item.model.Item;
@@ -25,17 +26,20 @@ public class BookingServiceImpl implements BookingService {
         Item item = itemService.getItemById(newBookingDto.getItemId());
         User user = userService.getUserById(userId);
         if (item.getUser().getId().equals(userId)) {
-            throw new IllegalArgumentException("Пользователь не может забронировать свою вещь");
+            throw new BookingValidationException("Пользователь не может забронировать свою вещь");
         }
         if (item.getAvailable()) {
             if (newBookingDto.getStart() == null || newBookingDto.getEnd() == null) {
-                throw new IllegalArgumentException("Даты начала и окончания бронирования не могут быть пустыми");
+                throw new BookingValidationException("Даты начала и окончания бронирования не могут быть пустыми");
             }
             if (newBookingDto.getStart().isAfter(newBookingDto.getEnd()) || newBookingDto.getStart().isEqual(newBookingDto.getEnd())) {
-                throw new IllegalArgumentException("Дата начала бронирования должна быть раньше даты окончания бронирования");
+                throw new BookingValidationException("Дата начала бронирования должна быть раньше даты окончания бронирования");
             }
             if (newBookingDto.getStart().isBefore(LocalDateTime.now())) {
-                throw new IllegalArgumentException("Дата начала бронирования не может быть в прошлом");
+                throw new BookingValidationException("Дата начала бронирования не может быть в прошлом");
+            }
+            if (bookingRepository.existsByItem_IdAndStatusAndStartBeforeAndEndAfter(item.getId(), BookingStatus.APPROVED, newBookingDto.getEnd(), newBookingDto.getStart())) {
+                throw new BookingValidationException("Вещь уже забронирована на эти даты.");
             }
             Booking booking = new Booking();
             booking.setItem(item);
@@ -45,7 +49,7 @@ public class BookingServiceImpl implements BookingService {
             booking.setStatus(BookingStatus.WAITING);
             return bookingRepository.save(booking);
         } else {
-            throw new IllegalArgumentException("Вещь недоступна для бронирования");
+            throw new BookingValidationException("Вещь недоступна для бронирования");
         }
     }
 
@@ -53,13 +57,18 @@ public class BookingServiceImpl implements BookingService {
     public Booking approveBooking(Long bookingId, Long userId, Boolean approved) {
         Booking booking = bookingRepository.findById(bookingId).orElseThrow(() -> new BookingNotFoundException("Бронирование с id " + bookingId + " не найдено"));
         if (approved == null) {
-            throw new IllegalArgumentException("Статус подтверждения не может быть пустым");
+            throw new BookingValidationException("Статус подтверждения не может быть пустым");
         }
         if (!booking.getItem().getUser().getId().equals(userId)) {
             throw new ItemAccessDeniedException("Пользователь не является владельцем вещи");
         }
         if (booking.getStatus() != BookingStatus.WAITING) {
-            throw new IllegalArgumentException("Бронирование уже было подтверждено или отклонено");
+            throw new BookingValidationException("Бронирование уже было подтверждено или отклонено");
+        }
+        if (approved) {
+            if (bookingRepository.existsByItem_IdAndStatusAndStartBeforeAndEndAfter(booking.getItem().getId(), BookingStatus.APPROVED, booking.getEnd(), booking.getStart())) {
+                throw new BookingValidationException("Вещь уже забронирована на эти даты.");
+            }
         }
         booking.setStatus(approved ? BookingStatus.APPROVED : BookingStatus.REJECTED);
         return bookingRepository.save(booking);
@@ -77,6 +86,8 @@ public class BookingServiceImpl implements BookingService {
 
     @Override
     public List<Booking> getBookingsByUserId(Long userId, BookingState state) {
+        userService.getUserById(userId);
+
         if (state == BookingState.ALL) {
             return bookingRepository.findByBookerIdOrderByStartDesc(userId);
         }
@@ -91,7 +102,7 @@ public class BookingServiceImpl implements BookingService {
         }
         if (state == BookingState.FUTURE) {
             return bookingRepository.findByBookerIdOrderByStartDesc(userId).stream()
-                    .filter(booking ->  booking.getStart().isAfter(now)).toList();
+                    .filter(booking -> booking.getStart().isAfter(now)).toList();
         }
         if (state == BookingState.WAITING) {
             return bookingRepository.findByBookerIdOrderByStartDesc(userId).stream()
@@ -99,15 +110,17 @@ public class BookingServiceImpl implements BookingService {
         }
         if (state == BookingState.REJECTED) {
             return bookingRepository.findByBookerIdOrderByStartDesc(userId).stream()
-                    .filter(booking ->  booking.getStatus() == BookingStatus.REJECTED).toList();
+                    .filter(booking -> booking.getStatus() == BookingStatus.REJECTED).toList();
         }
-        throw new IllegalArgumentException();
+        throw new BookingValidationException("Недопустимое состояние бронирования.");
     }
 
     @Override
     public List<Booking> getBookingsByOwnerId(Long ownerId, BookingState state) {
+        userService.getUserById(ownerId);
+
         if (state == BookingState.ALL) {
-            return  bookingRepository.findByItemUserIdOrderByStartDesc(ownerId);
+            return bookingRepository.findByItemUserIdOrderByStartDesc(ownerId);
         }
         LocalDateTime now = LocalDateTime.now();
         if (state == BookingState.CURRENT) {
@@ -120,7 +133,7 @@ public class BookingServiceImpl implements BookingService {
         }
         if (state == BookingState.FUTURE) {
             return bookingRepository.findByItemUserIdOrderByStartDesc(ownerId).stream()
-                    .filter(booking ->  booking.getStart().isAfter(now)).toList();
+                    .filter(booking -> booking.getStart().isAfter(now)).toList();
         }
         if (state == BookingState.WAITING) {
             return bookingRepository.findByItemUserIdOrderByStartDesc(ownerId).stream()
@@ -128,8 +141,20 @@ public class BookingServiceImpl implements BookingService {
         }
         if (state == BookingState.REJECTED) {
             return bookingRepository.findByItemUserIdOrderByStartDesc(ownerId).stream()
-                    .filter(booking ->  booking.getStatus() == BookingStatus.REJECTED).toList();
+                    .filter(booking -> booking.getStatus() == BookingStatus.REJECTED).toList();
         }
-        throw new IllegalArgumentException();
+        throw new BookingValidationException("Недопустимое состояние бронирования.");
+    }
+
+    @Override
+    public LocalDateTime getLastBooking(Long itemId) {
+        return bookingRepository.findFirstByItem_IdAndStatusAndStartBeforeOrderByStartDesc(itemId, BookingStatus.APPROVED, LocalDateTime.now())
+                .map(Booking::getStart).orElse(null);
+    }
+
+    @Override
+    public LocalDateTime getNextBooking(Long itemId) {
+        return bookingRepository.findFirstByItem_IdAndStatusAndStartAfterOrderByStartAsc(itemId, BookingStatus.APPROVED, LocalDateTime.now())
+                .map(Booking::getStart).orElse(null);
     }
 }

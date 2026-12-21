@@ -2,6 +2,7 @@ package ru.practicum.shareit.booking;
 
 import ru.practicum.shareit.booking.dto.NewBookingDto;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 public interface BookingService {
@@ -15,4 +16,8 @@ public interface BookingService {
     List<Booking> getBookingsByUserId(Long userId, BookingState state);
 
     List<Booking> getBookingsByOwnerId(Long ownerId, BookingState state);
+
+    LocalDateTime getLastBooking(Long itemId);
+
+    LocalDateTime getNextBooking(Long itemId);
 }

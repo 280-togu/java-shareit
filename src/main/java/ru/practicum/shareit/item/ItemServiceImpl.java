@@ -2,11 +2,17 @@ package ru.practicum.shareit.item;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import ru.practicum.shareit.booking.BookingRepository;
+import ru.practicum.shareit.booking.BookingStatus;
+import ru.practicum.shareit.exception.BookingValidationException;
 import ru.practicum.shareit.exception.ItemAccessDeniedException;
 import ru.practicum.shareit.exception.ItemNotFoundException;
+import ru.practicum.shareit.item.model.Comment;
 import ru.practicum.shareit.item.model.Item;
+import ru.practicum.shareit.user.User;
 import ru.practicum.shareit.user.UserService;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
@@ -14,6 +20,8 @@ import java.util.List;
 public class ItemServiceImpl implements ItemService {
     private final UserService userService;
     private final ItemRepository itemRepository;
+    private final CommentRepository commentRepository;
+    private final BookingRepository bookingRepository;
 
     @Override
     public Item createItem(Item item, Long userId) {
@@ -66,5 +74,28 @@ public class ItemServiceImpl implements ItemService {
             oldItem.setAvailable(item.getAvailable());
         }
         return itemRepository.save(oldItem);
+    }
+
+    @Override
+    public Comment createComment(Long itemId, Long userId, String text) {
+        Item item = getItemById(itemId);
+        User user = userService.getUserById(userId);
+        if (!bookingRepository.existsByItem_IdAndBooker_IdAndStatusAndEndBefore(
+                itemId, userId, BookingStatus.APPROVED, LocalDateTime.now())) {
+            throw new BookingValidationException("Оставить отзыв можно после завершённой аренды");
+        }
+        Comment comment = new Comment();
+        comment.setText(text);
+        comment.setItem(item);
+        comment.setAuthor(user);
+        comment.setCommentDate(LocalDateTime.now());
+
+        return  commentRepository.save(comment);
+    }
+
+    @Override
+    public List<Comment> getCommentsByItemId(Long itemId) {
+        getItemById(itemId);
+        return  commentRepository.findByItem_IdOrderByCommentDateDesc(itemId);
     }
 }

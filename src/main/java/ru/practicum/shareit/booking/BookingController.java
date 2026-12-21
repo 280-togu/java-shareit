@@ -5,6 +5,8 @@ import org.springframework.web.bind.annotation.*;
 import ru.practicum.shareit.booking.dto.BookingDto;
 import ru.practicum.shareit.booking.dto.NewBookingDto;
 
+import java.util.List;
+
 /**
  * TODO Sprint add-bookings.
  */
@@ -24,5 +26,23 @@ public class BookingController {
     public BookingDto approveBooking(@PathVariable("bookingId") Long bookingId, @RequestParam("approved") Boolean approved, @RequestHeader("X-Sharer-User-Id") Long userId) {
         Booking booking = bookingService.approveBooking(bookingId, userId, approved);
         return BookingMapper.toBookingDto(booking);
+    }
+
+    @GetMapping("/{bookingId}")
+    public BookingDto getBookingById(@PathVariable("bookingId") Long bookingId, @RequestHeader("X-Sharer-User-Id") Long userId) {
+        Booking booking = bookingService.getBookingById(bookingId, userId);
+        return BookingMapper.toBookingDto(booking);
+    }
+
+    @GetMapping
+    public List<BookingDto> getBookingsByUserId(@RequestHeader("X-Sharer-User-Id") Long userId, @RequestParam(value = "state", defaultValue = "ALL") BookingState state) {
+        List<Booking> bookings = bookingService.getBookingsByUserId(userId, state);
+        return bookings.stream().map(BookingMapper::toBookingDto).toList();
+    }
+
+    @GetMapping("/owner")
+    public List<BookingDto> getBookingsByOwnerId(@RequestHeader("X-Sharer-User-Id") Long ownerId, @RequestParam(value = "state", defaultValue = "ALL") BookingState state) {
+        List<Booking> bookings = bookingService.getBookingsByOwnerId(ownerId, state);
+        return bookings.stream().map(BookingMapper::toBookingDto).toList();
     }
 }
