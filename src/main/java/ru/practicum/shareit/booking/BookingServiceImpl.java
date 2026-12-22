@@ -3,8 +3,8 @@ package ru.practicum.shareit.booking;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import ru.practicum.shareit.booking.dto.NewBookingDto;
+import ru.practicum.shareit.exception.BadRequestException;
 import ru.practicum.shareit.exception.BookingNotFoundException;
-import ru.practicum.shareit.exception.BookingValidationException;
 import ru.practicum.shareit.exception.ItemAccessDeniedException;
 import ru.practicum.shareit.item.ItemService;
 import ru.practicum.shareit.item.model.Item;
@@ -23,23 +23,26 @@ public class BookingServiceImpl implements BookingService {
 
     @Override
     public Booking createBooking(NewBookingDto newBookingDto, Long userId) {
+        if (newBookingDto == null
+                || newBookingDto.getItemId() == null
+                || newBookingDto.getStart() == null
+                || newBookingDto.getEnd() == null) {
+            throw new BadRequestException("Вещь, дата начала и дата окончания обязательны");
+        }
         Item item = itemService.getItemById(newBookingDto.getItemId());
         User user = userService.getUserById(userId);
         if (item.getUser().getId().equals(userId)) {
-            throw new BookingValidationException("Пользователь не может забронировать свою вещь");
+            throw new BadRequestException("Пользователь не может забронировать свою вещь");
         }
         if (item.getAvailable()) {
-            if (newBookingDto.getStart() == null || newBookingDto.getEnd() == null) {
-                throw new BookingValidationException("Даты начала и окончания бронирования не могут быть пустыми");
-            }
             if (newBookingDto.getStart().isAfter(newBookingDto.getEnd()) || newBookingDto.getStart().isEqual(newBookingDto.getEnd())) {
-                throw new BookingValidationException("Дата начала бронирования должна быть раньше даты окончания бронирования");
+                throw new BadRequestException("Дата начала бронирования должна быть раньше даты окончания бронирования");
             }
             if (newBookingDto.getStart().isBefore(LocalDateTime.now())) {
-                throw new BookingValidationException("Дата начала бронирования не может быть в прошлом");
+                throw new BadRequestException("Дата начала бронирования не может быть в прошлом");
             }
             if (bookingRepository.existsByItem_IdAndStatusAndStartBeforeAndEndAfter(item.getId(), BookingStatus.APPROVED, newBookingDto.getEnd(), newBookingDto.getStart())) {
-                throw new BookingValidationException("Вещь уже забронирована на эти даты.");
+                throw new BadRequestException("Вещь уже забронирована на эти даты.");
             }
             Booking booking = new Booking();
             booking.setItem(item);
@@ -49,7 +52,7 @@ public class BookingServiceImpl implements BookingService {
             booking.setStatus(BookingStatus.WAITING);
             return bookingRepository.save(booking);
         } else {
-            throw new BookingValidationException("Вещь недоступна для бронирования");
+            throw new BadRequestException("Вещь недоступна для бронирования");
         }
     }
 
@@ -57,17 +60,17 @@ public class BookingServiceImpl implements BookingService {
     public Booking approveBooking(Long bookingId, Long userId, Boolean approved) {
         Booking booking = bookingRepository.findById(bookingId).orElseThrow(() -> new BookingNotFoundException("Бронирование с id " + bookingId + " не найдено"));
         if (approved == null) {
-            throw new BookingValidationException("Статус подтверждения не может быть пустым");
+            throw new BadRequestException("Статус подтверждения не может быть пустым");
         }
         if (!booking.getItem().getUser().getId().equals(userId)) {
             throw new ItemAccessDeniedException("Пользователь не является владельцем вещи");
         }
         if (booking.getStatus() != BookingStatus.WAITING) {
-            throw new BookingValidationException("Бронирование уже было подтверждено или отклонено");
+            throw new BadRequestException("Бронирование уже было подтверждено или отклонено");
         }
         if (approved) {
             if (bookingRepository.existsByItem_IdAndStatusAndStartBeforeAndEndAfter(booking.getItem().getId(), BookingStatus.APPROVED, booking.getEnd(), booking.getStart())) {
-                throw new BookingValidationException("Вещь уже забронирована на эти даты.");
+                throw new BadRequestException("Вещь уже забронирована на эти даты.");
             }
         }
         booking.setStatus(approved ? BookingStatus.APPROVED : BookingStatus.REJECTED);
@@ -112,7 +115,7 @@ public class BookingServiceImpl implements BookingService {
             return bookingRepository.findByBookerIdOrderByStartDesc(userId).stream()
                     .filter(booking -> booking.getStatus() == BookingStatus.REJECTED).toList();
         }
-        throw new BookingValidationException("Недопустимое состояние бронирования.");
+        throw new BadRequestException("Недопустимое состояние бронирования.");
     }
 
     @Override
@@ -143,7 +146,7 @@ public class BookingServiceImpl implements BookingService {
             return bookingRepository.findByItemUserIdOrderByStartDesc(ownerId).stream()
                     .filter(booking -> booking.getStatus() == BookingStatus.REJECTED).toList();
         }
-        throw new BookingValidationException("Недопустимое состояние бронирования.");
+        throw new BadRequestException("Недопустимое состояние бронирования.");
     }
 
     @Override
@@ -156,5 +159,10 @@ public class BookingServiceImpl implements BookingService {
     public LocalDateTime getNextBooking(Long itemId) {
         return bookingRepository.findFirstByItem_IdAndStatusAndStartAfterOrderByStartAsc(itemId, BookingStatus.APPROVED, LocalDateTime.now())
                 .map(Booking::getStart).orElse(null);
+    }
+
+    @Override
+    public List<Booking> getApprovedBookingsByItemIds(List<Long> itemIds) {
+        return bookingRepository.findByItem_IdInAndStatus(itemIds, BookingStatus.APPROVED);
     }
 }

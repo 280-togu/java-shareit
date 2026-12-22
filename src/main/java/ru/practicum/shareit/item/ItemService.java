@@ -19,4 +19,6 @@ public interface ItemService {
     Comment createComment(Long itemId, Long userId, String text);
 
     List<Comment> getCommentsByItemId(Long itemId);
+
+    List<Comment> getCommentsByItemIds(List<Long> itemIds);
 }

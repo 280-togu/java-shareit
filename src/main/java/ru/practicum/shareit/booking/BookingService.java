@@ -20,4 +20,6 @@ public interface BookingService {
     LocalDateTime getLastBooking(Long itemId);
 
     LocalDateTime getNextBooking(Long itemId);
+
+    List<Booking> getApprovedBookingsByItemIds(List<Long> itemIds);
 }

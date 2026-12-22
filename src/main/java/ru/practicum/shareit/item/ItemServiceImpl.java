@@ -4,7 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import ru.practicum.shareit.booking.BookingRepository;
 import ru.practicum.shareit.booking.BookingStatus;
-import ru.practicum.shareit.exception.BookingValidationException;
+import ru.practicum.shareit.exception.BadRequestException;
 import ru.practicum.shareit.exception.ItemAccessDeniedException;
 import ru.practicum.shareit.exception.ItemNotFoundException;
 import ru.practicum.shareit.item.model.Comment;
@@ -55,7 +55,7 @@ public class ItemServiceImpl implements ItemService {
             return List.of();
         }
         String searchText = text.trim().toLowerCase();
-        return itemRepository.findAll().stream().filter(item -> item.getAvailable() && (item.getName().toLowerCase().contains(searchText) || item.getDescription().toLowerCase().contains(searchText))).toList();
+        return itemRepository.searchAvailableItems(searchText);
     }
 
     @Override
@@ -78,11 +78,14 @@ public class ItemServiceImpl implements ItemService {
 
     @Override
     public Comment createComment(Long itemId, Long userId, String text) {
+        if (text == null || text.isBlank() || text.length() > 1024) {
+            throw new BadRequestException("Текст отзыва должен содержать от 1 до 1024 символов");
+        }
         Item item = getItemById(itemId);
         User user = userService.getUserById(userId);
         if (!bookingRepository.existsByItem_IdAndBooker_IdAndStatusAndEndBefore(
                 itemId, userId, BookingStatus.APPROVED, LocalDateTime.now())) {
-            throw new BookingValidationException("Оставить отзыв можно после завершённой аренды");
+            throw new BadRequestException("Оставить отзыв можно после завершённой аренды");
         }
         Comment comment = new Comment();
         comment.setText(text);
@@ -97,5 +100,10 @@ public class ItemServiceImpl implements ItemService {
     public List<Comment> getCommentsByItemId(Long itemId) {
         getItemById(itemId);
         return  commentRepository.findByItem_IdOrderByCommentDateDesc(itemId);
+    }
+
+    @Override
+    public List<Comment> getCommentsByItemIds(List<Long> itemIds) {
+        return commentRepository.findByItem_IdInOrderByCommentDateDesc(itemIds);
     }
 }

@@ -2,13 +2,17 @@ package ru.practicum.shareit.item;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
+import ru.practicum.shareit.booking.Booking;
 import ru.practicum.shareit.booking.BookingService;
 import ru.practicum.shareit.item.dto.CommentDto;
 import ru.practicum.shareit.item.dto.ItemDto;
 import ru.practicum.shareit.item.model.Comment;
 import ru.practicum.shareit.item.model.Item;
 
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * TODO Sprint add-controllers.
@@ -41,12 +45,36 @@ public class ItemController {
     @GetMapping
     public List<ItemDto> getItems(@RequestHeader("X-Sharer-User-Id") Long userId) {
         List<Item> items = itemService.getItems(userId);
+        List<Long> itemIds = items.stream().map(Item::getId).toList();
+        List<Comment> itemComments = itemService.getCommentsByItemIds(itemIds);
+        Map<Long, List<Comment>> commentsByItemId = itemComments.stream()
+                .collect(Collectors.groupingBy(comment -> comment.getItem().getId()));
+        Map<Long, List<Booking>> bookingsByItemId = bookingService.getApprovedBookingsByItemIds(itemIds).stream()
+                .collect(Collectors.groupingBy(booking -> booking.getItem().getId()));
+        LocalDateTime now = LocalDateTime.now();
+
         return items.stream().map(item -> {
+                    List<Booking> itemBookings = bookingsByItemId.getOrDefault(item.getId(), List.of());
                     ItemDto dto = ItemMapper.toItemDto(item);
-                    dto.setLastBooking(bookingService.getLastBooking(item.getId()));
-                    dto.setNextBooking(bookingService.getNextBooking(item.getId()));
-                    List<CommentDto> comments = itemService.getCommentsByItemId(item.getId())
-                            .stream().map(CommentMapper::toCommentDto).toList();
+                    LocalDateTime lastBooking = itemBookings.stream()
+                            .map(Booking::getStart)
+                            .filter(start -> start.isBefore(now))
+                            .max(LocalDateTime::compareTo)
+                            .orElse(null);
+
+                    dto.setLastBooking(lastBooking);
+                    LocalDateTime nextBooking = itemBookings.stream()
+                            .map(Booking::getStart)
+                            .filter(start -> start.isAfter(now))
+                            .min(LocalDateTime::compareTo)
+                            .orElse(null);
+
+                    dto.setNextBooking(nextBooking);
+                    List<CommentDto> comments = commentsByItemId
+                            .getOrDefault(item.getId(), List.of())
+                            .stream()
+                            .map(CommentMapper::toCommentDto)
+                            .toList();
                     dto.setComments(comments);
                     return dto;
                 })
