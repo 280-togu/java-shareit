@@ -2,21 +2,26 @@ package ru.practicum.shareit.item;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import ru.practicum.shareit.booking.BookingRepository;
+import ru.practicum.shareit.booking.BookingStatus;
+import ru.practicum.shareit.exception.BadRequestException;
 import ru.practicum.shareit.exception.ItemAccessDeniedException;
 import ru.practicum.shareit.exception.ItemNotFoundException;
+import ru.practicum.shareit.item.model.Comment;
 import ru.practicum.shareit.item.model.Item;
+import ru.practicum.shareit.user.User;
 import ru.practicum.shareit.user.UserService;
 
-import java.util.HashMap;
+import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
 public class ItemServiceImpl implements ItemService {
     private final UserService userService;
-    private final Map<Long, Item> items = new HashMap<>();
-    private Long nextId = 1L;
+    private final ItemRepository itemRepository;
+    private final CommentRepository commentRepository;
+    private final BookingRepository bookingRepository;
 
     @Override
     public Item createItem(Item item, Long userId) {
@@ -29,27 +34,19 @@ public class ItemServiceImpl implements ItemService {
         if (item.getAvailable() == null) {
             throw new IllegalArgumentException("Статус доступности вещи не может быть пустым");
         }
-        item.setId(nextId++);
         item.setUser(userService.getUserById(userId));
-        items.put(item.getId(), item);
-        return item;
+        return itemRepository.save(item);
     }
 
     @Override
     public Item getItemById(Long itemId) {
-        if (items.containsKey(itemId)) {
-            return items.get(itemId);
-        } else {
-            throw new ItemNotFoundException("Вещь с id " + itemId + " не найдена");
-        }
+        return itemRepository.findById(itemId).orElseThrow(() -> new ItemNotFoundException("Вещь с id " + itemId + " не найдена"));
     }
 
     @Override
     public List<Item> getItems(Long userId) {
         userService.getUserById(userId);
-        return items.values().stream()
-                .filter(item -> item.getUser().getId().equals(userId))
-                .toList();
+        return itemRepository.findByUserId(userId);
     }
 
     @Override
@@ -58,11 +55,7 @@ public class ItemServiceImpl implements ItemService {
             return List.of();
         }
         String searchText = text.trim().toLowerCase();
-        return items.values().stream()
-                .filter(item -> item.getAvailable() != null && item.getAvailable()
-                        && (item.getName().toLowerCase().contains(searchText)
-                        || item.getDescription().toLowerCase().contains(searchText)))
-                .toList();
+        return itemRepository.searchAvailableItems(searchText);
     }
 
     @Override
@@ -80,6 +73,37 @@ public class ItemServiceImpl implements ItemService {
         if (item.getAvailable() != null) {
             oldItem.setAvailable(item.getAvailable());
         }
-        return oldItem;
+        return itemRepository.save(oldItem);
+    }
+
+    @Override
+    public Comment createComment(Long itemId, Long userId, String text) {
+        if (text == null || text.isBlank() || text.length() > 1024) {
+            throw new BadRequestException("Текст отзыва должен содержать от 1 до 1024 символов");
+        }
+        Item item = getItemById(itemId);
+        User user = userService.getUserById(userId);
+        if (!bookingRepository.existsByItem_IdAndBooker_IdAndStatusAndEndBefore(
+                itemId, userId, BookingStatus.APPROVED, LocalDateTime.now())) {
+            throw new BadRequestException("Оставить отзыв можно после завершённой аренды");
+        }
+        Comment comment = new Comment();
+        comment.setText(text);
+        comment.setItem(item);
+        comment.setAuthor(user);
+        comment.setCommentDate(LocalDateTime.now());
+
+        return  commentRepository.save(comment);
+    }
+
+    @Override
+    public List<Comment> getCommentsByItemId(Long itemId) {
+        getItemById(itemId);
+        return  commentRepository.findByItem_IdOrderByCommentDateDesc(itemId);
+    }
+
+    @Override
+    public List<Comment> getCommentsByItemIds(List<Long> itemIds) {
+        return commentRepository.findByItem_IdInOrderByCommentDateDesc(itemIds);
     }
 }
