@@ -1,42 +1,35 @@
 package ru.practicum.shareit.user;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import ru.practicum.shareit.exception.UserNotFoundException;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 @Service
+@RequiredArgsConstructor
 public class UserServiceImpl implements UserService {
-    private final Map<Long, User> users = new HashMap<>();
-    private Long nextId = 1L;
+    private final UserRepository userRepository;
 
     @Override
     public User createUser(User user) {
-        if (user.getName() == null || user.getEmail() == null) {
+        if (user.getName() == null || user.getEmail() == null || user.getName().isBlank() || user.getEmail().isBlank()) {
             throw new IllegalArgumentException("Имя и email пользователя не могут быть пустыми");
         }
-        if (users.values().stream().anyMatch(u -> u.getEmail().equals(user.getEmail()))) {
+        if (userRepository.existsByEmail(user.getEmail())) {
             throw new IllegalArgumentException("Пользователь с email " + user.getEmail() + " уже существует");
         }
-        user.setId(nextId++);
-        users.put(user.getId(), user);
-        return user;
+        return userRepository.save(user);
     }
 
     @Override
     public List<User> getAllUsers() {
-        return List.copyOf(users.values());
+        return userRepository.findAll();
     }
 
     @Override
     public User getUserById(Long id) {
-        if (users.containsKey(id)) {
-            return users.get(id);
-        } else {
-            throw new UserNotFoundException("Пользователь с id " + id + " не найден");
-        }
+        return userRepository.findById(id).orElseThrow(() -> new UserNotFoundException("Пользователь с id " + id + " не найден"));
     }
 
     @Override
@@ -47,19 +40,18 @@ public class UserServiceImpl implements UserService {
             oldUser.setName(newUser.getName());
         }
         if (newUser.getEmail() != null) {
-            if (users.values().stream().anyMatch(u -> u.getEmail().equals(newUser.getEmail())
-                    && !u.getId().equals(oldUser.getId()))) {
+            if (!newUser.getEmail().equals(oldUser.getEmail()) && userRepository.existsByEmail(newUser.getEmail())) {
                 throw new IllegalArgumentException("Пользователь с email " + newUser.getEmail() + " уже существует");
             }
             oldUser.setEmail(newUser.getEmail());
         }
-        return oldUser;
+        return userRepository.save(oldUser);
     }
 
     @Override
     public void deleteUserById(Long userId) {
-        if (users.containsKey(userId)) {
-            users.remove(userId);
+        if (userRepository.existsById(userId)) {
+            userRepository.deleteById(userId);
         } else {
             throw new UserNotFoundException("Пользователь с id " + userId + " не найден");
         }
