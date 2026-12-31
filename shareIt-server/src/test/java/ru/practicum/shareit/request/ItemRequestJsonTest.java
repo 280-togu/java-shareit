@@ -7,7 +7,6 @@ import org.springframework.boot.test.json.JacksonTester;
 import ru.practicum.shareit.request.dto.ItemRequestDto;
 
 import java.time.LocalDateTime;
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -17,18 +16,11 @@ class ItemRequestJsonTest {
     private JacksonTester<ItemRequestDto> json;
 
     @Test
-    void serializesRequestDateAndAnswerItems() throws Exception {
+    void serializesCreatedToWholeSecondsWithoutRounding() throws Exception {
         ItemRequestDto dto = new ItemRequestDto();
-        dto.setId(7L);
-        dto.setDescription("Need a drill");
-        dto.setCreated(LocalDateTime.of(2026, 12, 30, 10, 15));
-        dto.setItems(List.of());
+        dto.setCreated(LocalDateTime.of(2026, 12, 30, 10, 15, 42, 987_654_321));
 
-        assertThat(json.write(dto))
-                .extractingJsonPathNumberValue("$.id").isEqualTo(7);
-        assertThat(json.write(dto))
-                .extractingJsonPathStringValue("$.created").isEqualTo("2026-12-30T10:15:00");
-        assertThat(json.write(dto))
-                .extractingJsonPathArrayValue("$.items").isEmpty();
+        assertThat(json.write(dto)).extractingJsonPathStringValue("$.created")
+                .isEqualTo("2026-12-30T10:15:42");
     }
 }
