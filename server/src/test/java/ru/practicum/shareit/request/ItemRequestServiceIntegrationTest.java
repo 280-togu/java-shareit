@@ -6,6 +6,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.test.context.ActiveProfiles;
+import ru.practicum.shareit.exception.ItemRequestNotFoundException;
+import ru.practicum.shareit.item.ItemMapper;
 import ru.practicum.shareit.item.ItemRepository;
 import ru.practicum.shareit.item.ItemService;
 import ru.practicum.shareit.item.model.Item;
@@ -18,6 +20,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -85,6 +88,31 @@ class ItemRequestServiceIntegrationTest {
         assertEquals("Other request", singleRequest.getDescription());
         assertNotNull(singleRequest.getItems());
         assertEquals(0, singleRequest.getItems().size());
+    }
+
+    @Test
+    void unknownRequestCannotBeViewedOrUsedToCreateAnItem() {
+        User owner = createUser("owner@example.com");
+        ItemRequest missing = new ItemRequest();
+        missing.setId(99999L);
+        assertThrows(ItemRequestNotFoundException.class, () -> itemRequestService.getItemRequestById(missing.getId()));
+        assertThrows(ItemRequestNotFoundException.class, () -> createItem("Drill", owner.getId(), missing));
+        assertEquals(0, itemRepository.count());
+        assertEquals(List.of(), itemRequestService.getRequestsByUserId(owner.getId()));
+    }
+
+    @Test
+    void partialUpdatePreservesOriginalRequest() {
+        User owner = createUser("owner@example.com");
+        User requester = createUser("requester@example.com");
+        ItemRequest request = itemRequestService.createItemRequest(newRequest("Need a drill"), requester.getId());
+        Item item = createItem("Drill", owner.getId(), request);
+        Item update = new Item();
+        update.setId(item.getId());
+        update.setName("New drill");
+        Item updated = itemService.updateItem(update, owner.getId());
+        assertEquals(request.getId(), ItemMapper.toItemDto(updated).getRequestId());
+        assertEquals("New drill", itemRequestService.getItemRequestById(request.getId()).getItems().getFirst().getName());
     }
 
     private User createUser(String email) {

@@ -12,7 +12,11 @@ import ru.practicum.shareit.booking.BookingService;
 import ru.practicum.shareit.booking.BookingState;
 import ru.practicum.shareit.booking.BookingStatus;
 import ru.practicum.shareit.booking.dto.NewBookingDto;
+import ru.practicum.shareit.exception.BadRequestException;
+import ru.practicum.shareit.exception.BookingNotFoundException;
 import ru.practicum.shareit.exception.EmailConflictException;
+import ru.practicum.shareit.exception.ItemAccessDeniedException;
+import ru.practicum.shareit.exception.ItemNotFoundException;
 import ru.practicum.shareit.exception.UserNotFoundException;
 import ru.practicum.shareit.item.CommentRepository;
 import ru.practicum.shareit.item.ItemRepository;
@@ -26,6 +30,7 @@ import ru.practicum.shareit.user.UserService;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -155,6 +160,96 @@ class CoreServicesIntegrationTest {
         assertTrue(bookingService.getLastBooking(item.getId()).isBefore(LocalDateTime.now()));
         assertTrue(bookingService.getNextBooking(item.getId()).isAfter(LocalDateTime.now()));
         assertEquals(3, bookingService.getApprovedBookingsByItemIds(List.of(item.getId())).size());
+    }
+
+    @Test
+    void missingRecordsAndUnauthorizedAccessAreRejected() {
+        User owner = createUser("owner@example.com", "Owner");
+        User guest = createUser("guest@example.com", "Guest");
+        Item item = createItem("Saw", owner.getId(), true);
+        assertThrows(BookingNotFoundException.class, () -> bookingService.getBookingById(-1L, guest.getId()));
+        assertThrows(BookingNotFoundException.class, () -> bookingService.approveBooking(-1L, owner.getId(), true));
+        assertThrows(ItemNotFoundException.class, () -> itemService.getItemById(-1L));
+        assertThrows(UserNotFoundException.class, () -> userService.deleteUserById(-1L));
+        assertThrows(ItemAccessDeniedException.class, () -> itemService.updateItem(item, guest.getId()));
+        assertThrows(BadRequestException.class, () -> itemService.createComment(item.getId(), guest.getId(), "Hi"));
+    }
+
+    @Test
+    void onlyOwnerCanDecideOnceAndOverlappingBookingsCannotBothBeApproved() {
+        User owner = createUser("owner@example.com", "Owner");
+        User guest = createUser("guest@example.com", "Guest");
+        User other = createUser("other@example.com", "Other");
+        Item item = createItem("Saw", owner.getId(), true);
+        NewBookingDto dto = new NewBookingDto();
+        dto.setItemId(item.getId());
+        dto.setStart(LocalDateTime.now().plusDays(1));
+        dto.setEnd(dto.getStart().plusHours(1));
+        assertThrows(BadRequestException.class, () -> bookingService.createBooking(dto, owner.getId()));
+        Long first = bookingService.createBooking(dto, guest.getId()).getId();
+        Long second = bookingService.createBooking(dto, other.getId()).getId();
+        assertThrows(ItemAccessDeniedException.class, () -> bookingService.getBookingById(first, other.getId()));
+        assertThrows(ItemAccessDeniedException.class, () -> bookingService.approveBooking(first, guest.getId(), true));
+        assertEquals(first, bookingService.getBookingById(first, owner.getId()).getId());
+        bookingService.approveBooking(first, owner.getId(), true);
+        assertThrows(BadRequestException.class, () -> bookingService.approveBooking(first, owner.getId(), false));
+        assertThrows(BadRequestException.class, () -> bookingService.approveBooking(second, owner.getId(), true));
+        assertThrows(BadRequestException.class, () -> bookingService.createBooking(dto, other.getId()));
+        assertEquals(BookingStatus.REJECTED, bookingService.approveBooking(second, owner.getId(), false).getStatus());
+    }
+
+    @Test
+    void unavailableItemIsExcludedFromSearchAndCannotBeBooked() {
+        User owner = createUser("owner@example.com", "Owner");
+        User guest = createUser("guest@example.com", "Guest");
+        Item change = new Item();
+        change.setId(createItem("Drill", owner.getId(), true).getId());
+        change.setDescription("Under repair");
+        change.setAvailable(false);
+        Item saved = itemService.updateItem(change, owner.getId());
+        assertEquals("Under repair", saved.getDescription());
+        assertTrue(itemService.searchItem("Drill").isEmpty());
+        assertTrue(itemService.searchItem(" ").isEmpty());
+        NewBookingDto dto = new NewBookingDto();
+        dto.setItemId(saved.getId());
+        dto.setStart(LocalDateTime.now().plusDays(1));
+        dto.setEnd(dto.getStart().plusHours(1));
+        assertThrows(BadRequestException.class, () -> bookingService.createBooking(dto, guest.getId()));
+    }
+
+    @Test
+    void ownerAndBookerSeeMatchingBookingsNewestFirstForEachState() {
+        User owner = createUser("owner@example.com", "Owner");
+        User guest = createUser("guest@example.com", "Guest");
+        Item item = createItem("Saw", owner.getId(), true);
+        LocalDateTime now = LocalDateTime.now();
+        Long past = saveBooking(item, guest, now.minusDays(3), BookingStatus.APPROVED);
+        Long current = saveBooking(item, guest, now.minusHours(1), BookingStatus.APPROVED);
+        Long waiting = saveBooking(item, guest, now.plusDays(2), BookingStatus.WAITING);
+        Long rejected = saveBooking(item, guest, now.plusDays(4), BookingStatus.REJECTED);
+        Map<BookingState, List<Long>> expected = Map.of(
+                BookingState.ALL, List.of(rejected, waiting, current, past),
+                BookingState.PAST, List.of(past),
+                BookingState.CURRENT, List.of(current),
+                BookingState.FUTURE, List.of(rejected, waiting),
+                BookingState.WAITING, List.of(waiting),
+                BookingState.REJECTED, List.of(rejected));
+        expected.forEach((state, ids) -> {
+            assertEquals(ids, bookingService.getBookingsByUserId(guest.getId(), state).stream()
+                    .map(Booking::getId).toList(), "Booker " + state);
+            assertEquals(ids, bookingService.getBookingsByOwnerId(owner.getId(), state).stream()
+                    .map(Booking::getId).toList(), "Owner " + state);
+        });
+    }
+
+    private Long saveBooking(Item item, User guest, LocalDateTime start, BookingStatus status) {
+        Booking booking = new Booking();
+        booking.setItem(item);
+        booking.setBooker(guest);
+        booking.setStart(start);
+        booking.setEnd(start.plusHours(2));
+        booking.setStatus(status);
+        return bookingRepository.save(booking).getId();
     }
 
     private User createUser(String email, String name) {
